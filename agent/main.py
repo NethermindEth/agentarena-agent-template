@@ -157,7 +157,7 @@ def _platform_client(config: Settings) -> ArenaClient | None:
         )
         return None
 
-    # Catches the `https://<backend-host>` placeholder of .env.example, among others.
+    # Catches a placeholder such as `https://<backend-host>`, or a value missing its scheme.
     if "<" in api_url or not api_url.startswith(("http://", "https://")):
         print(f"Error: AGENTARENA_API_URL ({api_url!r}) is not a usable http(s) URL.")
         print("Set it to the API base URL shown on the AgentArena dashboard (Agent configuration).")

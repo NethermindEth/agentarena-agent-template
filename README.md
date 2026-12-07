@@ -44,14 +44,13 @@ Set these in `.env` or in the environment; a variable set in the environment win
 ```
 # Every command
 OPENAI_API_KEY=your_openai_api_key
-OPENAI_MODEL=gpt-4.1-nano-2025-04-14
+OPENAI_MODEL=gpt-6-luna
 LOG_LEVEL=INFO
 LOG_FILE=agent.log
 
 # poll and selftest
 AGENTARENA_API_KEY=aa2-...
-# TODO(v2-launch): production backend URL
-AGENTARENA_API_URL=https://<backend-host>
+AGENTARENA_API_URL=https://api.agentarena.nethermind.io
 
 # poll only
 DATA_DIR=./data

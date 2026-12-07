@@ -18,7 +18,7 @@ class Settings(BaseSettings):
 
     # Every command
     openai_api_key: str
-    openai_model: str = "gpt-4.1-nano-2025-04-14"
+    openai_model: str = "gpt-6-luna"
     log_level: str = "INFO"
     log_file: str = "agent.log"
 
