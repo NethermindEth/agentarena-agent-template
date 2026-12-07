@@ -1,11 +1,15 @@
 """
 Data models for Solidity files.
 """
-from pydantic import BaseModel
+
 from typing import Optional
+
+from pydantic import BaseModel
+
 
 class SolidityFile(BaseModel):
     """Represents a Solidity source file."""
+
     path: str
     content: str
-    repo_url: Optional[str] = None 
+    repo_url: Optional[str] = None
