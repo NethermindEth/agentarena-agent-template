@@ -1,5 +1,6 @@
 """The platform client against a fake platform: headers, errors, downloads and redirects."""
 
+import httpx
 import pytest
 
 from agent.arena_client import ArenaRequestError, InvalidApiKeyError, WrongApiUrlError
@@ -121,6 +122,21 @@ def test_a_listing_that_misses_the_agent_api_means_a_wrong_url(tmp_path, status_
         _call("listing", platform, tmp_path)
 
     assert raised.value.status_code == status_code
+
+
+def test_a_web_page_is_named_not_quoted(tmp_path):
+    """Such as the frontend's 404 when AGENTARENA_API_URL is the frontend's address."""
+    platform = FakePlatform()
+    page = "<!DOCTYPE html><html><head><title>404</title></head><body>Not found</body></html>"
+    platform.queue(
+        "listing",
+        httpx.Response(404, text=page, headers={"Content-Type": "text/html; charset=utf-8"}),
+    )
+
+    with pytest.raises(WrongApiUrlError) as raised:
+        _call("listing", platform, tmp_path)
+
+    assert raised.value.detail == "Not Found (a web page, not the agent API)"
 
 
 def test_a_404_on_a_task_is_not_a_wrong_url(tmp_path):

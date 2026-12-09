@@ -276,10 +276,15 @@ def _means_wrong_api_url(status_code: int | None) -> bool:
 def _detail(response: httpx.Response) -> str:
     """
     The `detail` of an error body, or the start of the body when it has none; for a redirect,
-    where it points.
+    where it points; for a web page, its status and that it is one.
     """
     if response.is_redirect:
         return f"redirected to {response.headers.get('Location')}"
+
+    # A web page, such as the frontend's 404 or a proxy's error page, says nothing a log line
+    # can use; its markup would bury the advice that follows.
+    if "html" in response.headers.get("Content-Type", "").lower():
+        return f"{response.reason_phrase} (a web page, not the agent API)"
 
     try:
         body = response.json()
