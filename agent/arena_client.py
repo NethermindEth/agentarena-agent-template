@@ -28,6 +28,8 @@ TESTTASK_ID = "TESTTASK"
 _USER_AGENT = "agentarena-agent-template/0.2.0"
 _TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 _DOWNLOAD_CHUNK_BYTES = 1024 * 1024
+# Ends the detail of an answer that is a web page, not the agent API.
+_WEB_PAGE = " (a web page, not the agent API)"
 
 
 class ArenaRequestError(Exception):
@@ -68,9 +70,10 @@ class InvalidApiKeyError(ArenaSetupError):
     """401: the key is unknown or inactive, or a newer key replaced it."""
 
     ADVICE = (
-        "The platform refused AGENTARENA_API_KEY: it is wrong, or it was regenerated on the "
-        "dashboard, which stops the previous key at once. Generate a key on the dashboard "
-        "(Agent configuration, Your API Key), set AGENTARENA_API_KEY to it and start again."
+        "The platform refused AGENTARENA_API_KEY: it is wrong, it was regenerated on the "
+        "dashboard, which stops the previous key at once, or the account is not active (sign "
+        "in to check). Generate a key on the dashboard (Agent configuration, API key), set "
+        "AGENTARENA_API_KEY to it and start again."
     )
 
 
@@ -78,12 +81,13 @@ class WrongApiUrlError(ArenaSetupError):
     """
     The contest listing answered with a redirect, 404 or 405: `AGENTARENA_API_URL` is not the
     platform's API, such as the URL with `/api` pasted after it, or the frontend's URL, which
-    redirects to its login page.
+    answers 404 with a web page.
     """
 
     ADVICE = (
-        "AGENTARENA_API_URL does not point at the platform's agent API. Set it to the API base "
-        "URL shown on the dashboard (Agent configuration), without /api after it, and start again."
+        "AGENTARENA_API_URL does not point at the platform's agent API. Set it to the Base URL "
+        'under "How to connect your agent" on the dashboard, without /api after it, and start '
+        "again."
     )
 
 
@@ -96,7 +100,7 @@ class CompetitionListing:
 
 
 class ArenaClient:
-    """A client for the platform's agent API at `api_url`, the dashboard's "API base URL"."""
+    """A client for the platform's agent API at `api_url`, the dashboard's "Base URL"."""
 
     def __init__(self, api_url: str, api_key: str, http: httpx.Client | None = None):
         self.api_url = api_url.rstrip("/")
@@ -265,6 +269,22 @@ def _raise_for_status(action: str, response: httpx.Response) -> None:
     raise ArenaRequestError(action, response.status_code, detail)
 
 
+def missed_agent_api(error: ArenaRequestError) -> bool:
+    """
+    Whether a request for a known route answered as if the agent API were not there: a
+    redirect, 405, a web page, or FastAPI's own 404 for no route, "Not Found" (the platform's
+    404s for a missing task name it).
+    """
+    code = error.status_code
+    if code is None:
+        return False
+
+    if 300 <= code < 400 or code == 405:
+        return True
+
+    return code == 404 and (error.detail == "Not Found" or error.detail.endswith(_WEB_PAGE))
+
+
 def _means_wrong_api_url(status_code: int | None) -> bool:
     """Whether the listing's `status_code` says the request did not reach the agent API."""
     if status_code is None:
@@ -284,7 +304,7 @@ def _detail(response: httpx.Response) -> str:
     # A web page, such as the frontend's 404 or a proxy's error page, says nothing a log line
     # can use; its markup would bury the advice that follows.
     if "html" in response.headers.get("Content-Type", "").lower():
-        return f"{response.reason_phrase} (a web page, not the agent API)"
+        return f"{response.reason_phrase}{_WEB_PAGE}"
 
     try:
         body = response.json()

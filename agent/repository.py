@@ -36,10 +36,12 @@ def unpack_repository(archive: Path, destination: Path) -> Path:
     return destination
 
 
-def read_files(repo_root: Path, paths: Sequence[str]) -> ScopeContent:
+def read_files(repo_root: Path, paths: Sequence[str], text_only: bool = False) -> ScopeContent:
     """
     The files at `paths`, repo-relative, each after a `// path` line, as the audit prompt takes
-    them. A file that is missing, or outside the repository, is logged and skipped.
+    them. A file that is missing, or outside the repository, is logged and skipped. A file that
+    is not UTF-8 is read as Latin-1, or with `text_only` skipped: a sponsor's documentation may
+    be a PDF or an image, which would fill the prompt with noise.
     """
     root = repo_root.resolve()
     sections: list[str] = []
@@ -52,6 +54,9 @@ def read_files(repo_root: Path, paths: Sequence[str]) -> ScopeContent:
         try:
             content = full_path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
+            if text_only:
+                logger.warning(f"Skipping {path}: not a UTF-8 text file")
+                continue
             content = full_path.read_text(encoding="latin-1")
         sections.append(prompt_section(path, content))
 

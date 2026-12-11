@@ -17,6 +17,11 @@ MAX_INTERVAL_SECONDS = 3600
 # When a successful answer has no readable `Retry-After`.
 DEFAULT_INTERVAL_SECONDS = 300
 
+# The longest wait while a listed contest is left to retry. `Retry-After` only says when the list
+# changes, which for a live contest is its deadline, up to an hour away: a contest that failed in
+# its last hour would otherwise never be tried again. Two polls in 10 minutes stay within the limit.
+RETRY_INTERVAL_SECONDS = 300
+
 # Rate limited: waiting a whole window always finds the limit reset.
 RATE_LIMIT_WINDOW_SECONDS = 600
 
@@ -47,6 +52,11 @@ def delay_after_listing(retry_after: str | None) -> int:
     interval = max(MIN_INTERVAL_SECONDS, min(MAX_INTERVAL_SECONDS, interval))
 
     return interval + MARGIN_SECONDS
+
+
+def delay_before_retry() -> int:
+    """The longest wait after a poll that left a listed contest to retry, margin included."""
+    return RETRY_INTERVAL_SECONDS + MARGIN_SECONDS
 
 
 def delay_after_rate_limit(consecutive: int) -> int:

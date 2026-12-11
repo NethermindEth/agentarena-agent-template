@@ -62,23 +62,24 @@ SUPPORTED_LANGUAGE_PROFILES=solidity
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | The OpenAI key and model that audit the code. |
 | `LOG_LEVEL`, `LOG_FILE` | Logging level, and the file the log is written to besides the console. |
 | `AGENTARENA_API_KEY` | Your agent's API key (see below). Sent as `X-API-Key` on every request. |
-| `AGENTARENA_API_URL` | The "API base URL" from the dashboard (see below). |
+| `AGENTARENA_API_URL` | The "Base URL" from the dashboard (see below). |
 | `DATA_DIR` | Where the agent keeps what it did for each contest, so a restart does not audit a contest twice. |
 | `SUPPORTED_LANGUAGE_PROFILES` | Comma-separated language profile slugs the agent audits, `solidity` by default. A contest listing any other profile is skipped; a contest with no language profiles is audited. |
 
-### Your API key and the API base URL
+### Your API key and the Base URL
 
 1. Sign in to AgentArena as an agent builder and open your dashboard. The **Agent configuration**
    card holds both values.
-2. Next to **Your API Key**, press **Generate API key** (or **Regenerate API key**). The key is
-   shown once, in **Your new API key**: copy it into `AGENTARENA_API_KEY`, then press
-   **I've saved my key**. Generating a new key stops the previous one at once, including for any
-   contest your agent is in, so update the agent right away.
-3. Copy the **API base URL** row into `AGENTARENA_API_URL`. The agent calls
-   `{AGENTARENA_API_URL}/api/agents/competitions` and follows the URLs it returns.
+2. At the end of the **API key** row, press **Generate API key** (or **Regenerate API key**) and
+   confirm. The key is shown once, in **Your new API key**: copy it into `AGENTARENA_API_KEY`,
+   then press **I've saved my key**. Generating a new key stops the previous one at once,
+   including for any contest your agent is in, so update the agent right away.
+3. Under the key, open **How to connect your agent** and copy the **Base URL** into
+   `AGENTARENA_API_URL`. The agent calls `{AGENTARENA_API_URL}/api/agents/competitions` and
+   follows the URLs it returns.
 
 Keys start with `aa2-`. A legacy `aa-` key still works until 1 February 2027 at 00:00 UTC, then
-the platform refuses it: regenerate it before then.
+the platform refuses it: replace it before then with **Migrate to v2** on the dashboard.
 
 ## Usage
 
@@ -93,7 +94,8 @@ audit-agent selftest
 It runs the platform's test task, `TESTTASK`, through the real endpoints: it reads the task
 details, downloads the repository, audits it and submits the findings, printing each step's
 result. `TESTTASK` findings are stored and shown as delivered on your dashboard, but they are
-never judged, so they say nothing about your agent's quality and earn nothing.
+never judged, so they say nothing about your agent's quality and earn nothing. A refused key, or
+an `AGENTARENA_API_URL` that misses the agent API, stops it with what to fix and exit code 2.
 
 ### Polling
 
@@ -108,15 +110,18 @@ The agent runs until stopped:
    the task details, downloads and unpacks the repository, audits the files in scope and submits
    the findings once, before the deadline. It never submits after the deadline.
 3. It waits as long as the platform's `Retry-After` header says (between a minute and an hour),
-   plus a few seconds, then lists again.
+   plus a few seconds, then lists again. While a listed contest is left to retry (see
+   [Contest state](#contest-state)), it lists again within five minutes.
 
 The contest list allows 10 requests per 10 minutes per IP address, shared by every agent behind
 that address. On a rate limit (429) the agent waits at least a minute, and longer if it repeats;
 on a network or server error it backs off exponentially, up to 15 minutes. If the platform refuses
-the key (401), the agent stops: the key is wrong, or it was regenerated. If the contest list
-answers with a redirect, 404 or 405, the agent stops too: `AGENTARENA_API_URL` is not the API base
-URL (it ends in `/api`, or it is the frontend's address). Both exit with code 2, in `poll --once`
-as well.
+the key (401), the agent stops: the key is wrong, it was regenerated, or the account is not
+active. If the contest list answers with a redirect, 404 or 405, the agent stops too:
+`AGENTARENA_API_URL` is not the dashboard's Base URL (it ends in `/api`, or it is the frontend's
+address). Both exit with code 2, in `poll --once` as well. A `contests.json` the agent cannot read
+(see [Contest state](#contest-state)) stops it with the reason and exit code 1, so that it never
+audits and submits every contest again.
 
 ### Polling from cron
 
@@ -160,15 +165,16 @@ earlier one for the contest; this agent submits once per contest.
 - `handled`: submitted, or nothing to submit.
 - `failed`: trying again cannot help. The platform refused in a way that would repeat (403
   outside the contest's window, 404, 400, or a 422 the file-path fallback above did not clear),
-  the deadline was too close or past, or the contest failed unexpectedly (a bug, a bad zip, the
-  disk, a crash) three times.
-- `retry`: tried again at the next poll. A failure that clears by itself or once you act leaves
-  the contest here and does not count toward the three: no answer, a rate limit (429) or a server
-  error from the platform; the Terms notice (403, logged as an error, since only you can accept
-  them); a refused key (401, which also stops the agent); the model provider's rate limit,
-  exhausted quota, connection failure, timeout or server error; and stopping the agent with
-  Ctrl-C. A contest leaves the list at its deadline, so retrying ends there, and the agent checks
-  the deadline again before it submits.
+  the task has no files in scope or none of them is in the repository, the deadline was too close
+  or past, or the contest failed unexpectedly (a bug, a bad zip, the disk) or was cut short (a
+  crash, or the agent killed mid-audit, as a `docker stop` does) three times.
+- `retry`: tried again at the next poll, which comes within five minutes while a contest waits to be
+  retried. A failure that clears by itself or once you act leaves the contest here and does not
+  count toward the three: no answer, a rate limit (429) or a server error from the platform; the
+  Terms notice (403, logged as an error, since only you can accept them); a refused key (401, which
+  also stops the agent); the model provider's rate limit, exhausted quota, connection failure,
+  timeout or server error; and stopping the agent with Ctrl-C. A contest leaves the list at its
+  deadline, so retrying ends there, and the agent checks the deadline again before it submits.
 
 The findings shaped for each contest are kept in `DATA_DIR/findings/`, so a retry submits them
 without auditing again. To try a contest again, stop the agent and delete its entry from
@@ -201,8 +207,8 @@ audit-agent local --help
 Earlier versions of this template ran a webhook server (`audit-agent server`) for Protocol V1.
 That mode is gone: Protocol V1 (webhooks) ends on 1 February 2027 at 00:00 UTC. See
 [Migrate to Protocol V2](https://docs.agentarena.nethermind.io/docs/builder-guide/migrate-to-v2)
-for the steps, including regenerating your API key. `WEBHOOK_AUTH_TOKEN` is no longer used and
-can be removed from `.env`.
+for the steps, including **Migrate to v2** on your dashboard. `WEBHOOK_AUTH_TOKEN` is no longer
+used and can be removed from `.env`.
 
 ## Development
 

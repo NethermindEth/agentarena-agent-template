@@ -6,9 +6,10 @@ Each contest is submitted once. Its state is kept in `DATA_DIR` (agent/contest_s
 restart neither audits a handled contest again nor forgets one to retry.
 
 A failed contest is given up only when trying again cannot help (`FailureKind`): a permanent
-refusal or a passed deadline at once, an unexpected error after `MAX_ATTEMPTS` of them. A
-failure that clears by itself or by the operator's action leaves it to retry without counting;
-a contest leaves the listing at its deadline, so retrying ends there.
+refusal or a passed deadline at once, an unexpected error or a run cut short after
+`MAX_ATTEMPTS` of them. A failure that clears by itself or by the operator's action leaves it to
+retry without counting, at least every few minutes; a contest leaves the listing at its deadline,
+so retrying ends there.
 """
 
 import logging
@@ -24,7 +25,12 @@ from agent.arena_client import (
     InvalidApiKeyError,
 )
 from agent.contest_state import MAX_ATTEMPTS, ContestStatus, ContestStore
-from agent.poll_timing import delay_after_failure, delay_after_listing, delay_after_rate_limit
+from agent.poll_timing import (
+    delay_after_failure,
+    delay_after_listing,
+    delay_after_rate_limit,
+    delay_before_retry,
+)
 from agent.run_lock import RunLock
 from agent.services.auditor import AuditError, SolidityAuditor
 from agent.task_run import TaskRunError, run_task
@@ -105,8 +111,8 @@ class Poller:
 
     def run_forever(self) -> None:
         """
-        Poll until stopped, sleeping as the platform's `Retry-After` asks, and backing off on a
-        429, a server error or no answer.
+        Poll until stopped, sleeping as the platform's `Retry-After` asks, or less while a listed
+        contest is left to retry, and backing off on a 429, a server error or no answer.
 
         Raises:
             ArenaSetupError: the platform refused the key, or the URL is not its API; polling
@@ -136,11 +142,16 @@ class Poller:
 
             rate_limited = 0
             failed = 0
-            self.handle_contests(listing.competitions)
+            retry_pending = self.handle_contests(listing.competitions)
+
+            delay = delay_after_listing(listing.retry_after)
+            if retry_pending:
+                delay = min(delay, delay_before_retry())
 
             # Counted from the poll, so a long audit does not push the next poll further out.
-            wait = max(0.0, polled_at + delay_after_listing(listing.retry_after) - self._clock())
-            logger.info(f"Next poll in {wait:.0f} s (Retry-After: {listing.retry_after}).")
+            wait = max(0.0, polled_at + delay - self._clock())
+            reason = "a contest to retry, " if retry_pending else ""
+            logger.info(f"Next poll in {wait:.0f} s ({reason}Retry-After: {listing.retry_after}).")
             self._sleep(wait)
 
     def run_once(self) -> int:
@@ -164,11 +175,14 @@ class Poller:
 
         return EXIT_OK
 
-    def handle_contests(self, competitions: list[Competition]) -> None:
-        """Run each of `competitions` that the agent supports and has not settled yet."""
+    def handle_contests(self, competitions: list[Competition]) -> bool:
+        """
+        Run each of `competitions` that the agent supports and has not settled yet. Returns
+        whether one of them is left to retry.
+        """
         if not competitions:
             logger.info("No live contests.")
-            return
+            return False
 
         logger.info(f"{len(competitions)} live contest(s).")
         for competition in competitions:
@@ -185,7 +199,26 @@ class Poller:
                 logger.debug(f"{_label(competition)}: already {record.status.value}.")
                 continue
 
+            # `mark_failed_attempt` fails a contest on its last counted attempt, so a contest to
+            # retry that has used them all had its runs cut short, by a crash or a kill.
+            if record is not None and record.attempts >= MAX_ATTEMPTS:
+                detail = f"cut short {record.attempts} times"
+                self.store.mark_failed(competition.task_id, detail)
+                logger.error(f"{_label(competition)} was {detail} and is not tried again.")
+                continue
+
             self._process(competition)
+
+        return any(self._is_left_to_retry(competition) for competition in competitions)
+
+    def _is_left_to_retry(self, competition: Competition) -> bool:
+        """Whether `competition` is one this agent runs and its state says to retry it."""
+        if not supports(competition.language_profiles, self.supported):
+            return False
+
+        record = self.store.get(competition.task_id)
+
+        return record is not None and record.status == ContestStatus.RETRY
 
     def _process(self, competition: Competition) -> None:
         """

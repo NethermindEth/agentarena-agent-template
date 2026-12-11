@@ -39,3 +39,28 @@ def test_scope_files_are_read_with_their_path_and_missing_ones_skipped(tmp_path)
 
     assert content.files_read == 1
     assert content.text == "// src/Vault.sol\ncontract Vault {}\n\n"
+
+
+# The start of a PDF, whose binary streams are not UTF-8.
+_PDF = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<< /Length 4 >>\nstream\n\x89\xff\x00\x10\nendstream"
+
+
+def test_a_file_that_is_not_utf8_is_read_as_latin1(tmp_path):
+    (tmp_path / "Vault.sol").write_bytes("// café\ncontract Vault {}".encode("latin-1"))
+
+    content = read_files(tmp_path, ["Vault.sol"])
+
+    assert content.files_read == 1
+    assert "café" in content.text
+
+
+def test_documentation_that_is_not_text_is_skipped(tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "whitepaper.pdf").write_bytes(_PDF)
+    (tmp_path / "docs" / "overview.md").write_text("# Overview\n")
+
+    content = read_files(tmp_path, ["docs/whitepaper.pdf", "docs/overview.md"], text_only=True)
+
+    assert content.files_read == 1
+    assert "// docs/overview.md" in content.text
+    assert "whitepaper" not in content.text

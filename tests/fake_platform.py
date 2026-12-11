@@ -112,9 +112,13 @@ class FakePlatform:
 
         return self._default(route)
 
+    def listing(self, retry_after: str = "120") -> httpx.Response:
+        """The listing's success: the one live contest, and `retry_after` as `Retry-After`."""
+        return httpx.Response(200, json=[self._competition()], headers={"Retry-After": retry_after})
+
     def _default(self, route: str) -> httpx.Response:
         if route == "listing":
-            return httpx.Response(200, json=[self._competition()], headers={"Retry-After": "120"})
+            return self.listing()
         if route == "details":
             return httpx.Response(200, json=self._task())
         if route == "repository":

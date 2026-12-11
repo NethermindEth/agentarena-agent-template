@@ -169,7 +169,7 @@ def _audit(
         if contracts.files_read == 0:
             raise TaskRunError("none of the files in scope is in the repository")
 
-        docs = read_files(repo_root, task.selectedDocs or [])
+        docs = read_files(repo_root, task.selectedDocs or [], text_only=True)
         found = f"{contracts.files_read} of {len(scope)} files in scope found"
         report("repository", f"{size / 1_000_000:.1f} MB, {found}")
 

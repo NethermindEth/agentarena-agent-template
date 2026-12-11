@@ -34,7 +34,7 @@ class Settings(BaseSettings):
 
     @property
     def api_base_url(self) -> str | None:
-        """The platform's API base URL without a trailing slash, or None when it is not set."""
+        """The dashboard's Base URL without a trailing slash, or None when it is not set."""
         if not self.agentarena_api_url:
             return None
 

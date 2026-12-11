@@ -112,6 +112,39 @@ def test_stopping_the_agent_mid_run_does_not_use_an_attempt(tmp_path):
     assert record.attempts == 0
 
 
+def _cut_short(data_dir, runs: int) -> None:
+    """`runs` runs of the contest killed mid-audit: each attempt counts, and none has an outcome."""
+    competition = FakePlatform().client().task_links(TASK_ID)
+    for _ in range(runs):
+        ContestStore(data_dir).start_attempt(competition)
+
+
+def test_a_contest_cut_short_on_every_attempt_fails_without_another_run(tmp_path):
+    _cut_short(tmp_path, MAX_ATTEMPTS)
+    platform = FakePlatform()
+    auditor = FakeAuditor()
+
+    make_poller(platform, auditor, tmp_path).run_once()
+
+    record = _record(tmp_path)
+    assert record.status == ContestStatus.FAILED
+    assert record.detail == f"cut short {MAX_ATTEMPTS} times"
+    assert auditor.calls == 0
+    assert platform.requests_to("details") == []
+
+
+def test_a_contest_cut_short_with_attempts_left_runs_again(tmp_path):
+    _cut_short(tmp_path, MAX_ATTEMPTS - 1)
+    platform = FakePlatform()
+
+    make_poller(platform, FakeAuditor(), tmp_path).run_once()
+
+    record = _record(tmp_path)
+    assert record.status == ContestStatus.HANDLED
+    assert record.attempts == MAX_ATTEMPTS
+    assert len(platform.submissions) == 1
+
+
 @pytest.mark.parametrize(
     ("route", "answer", "auditor"),
     [

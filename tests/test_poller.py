@@ -120,6 +120,30 @@ def test_run_forever_backs_off_and_then_waits_as_the_platform_asks(tmp_path):
     assert sleeps == [65, 125, 65, 125]
 
 
+def test_a_contest_left_to_retry_is_polled_again_within_five_minutes(tmp_path):
+    """
+    `Retry-After` is the time to the contest's deadline, here an hour: waiting it out would leave
+    a contest that failed in its last hour untried.
+    """
+    platform = FakePlatform()
+    platform.queue("listing", platform.listing("3600"), platform.listing("3600"))
+    platform.queue("submission", refusal(503, "Service unavailable"))
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 2:
+            raise _Stop
+
+    poller = make_poller(platform, FakeAuditor(), tmp_path, sleep=sleep)
+    with pytest.raises(_Stop):
+        poller.run_forever()
+
+    # Five minutes after the failed submission; once it is submitted, the hour the platform asks.
+    assert sleeps == [305, 3605]
+    assert len(platform.submissions) == 2
+
+
 @pytest.mark.parametrize("status_code", [302, 404, 405])
 def test_a_wrong_api_url_stops_both_poll_modes_at_once(tmp_path, status_code):
     platform = FakePlatform()

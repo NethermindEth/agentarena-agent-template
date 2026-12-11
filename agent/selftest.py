@@ -6,13 +6,21 @@ TESTTASK is never listed in the poll, but any key can read it and submit to it a
 findings are stored and shown as delivered on the dashboard, and never judged.
 """
 
-from agent.arena_client import TESTTASK_ID, ArenaClient, ArenaRequestError, InvalidApiKeyError
+from agent.arena_client import (
+    TESTTASK_ID,
+    ArenaClient,
+    ArenaRequestError,
+    InvalidApiKeyError,
+    WrongApiUrlError,
+    missed_agent_api,
+)
 from agent.services.auditor import AuditError, SolidityAuditor
 from agent.task_run import STEPS, TaskRunError, run_task
 
 EXIT_OK = 0
 EXIT_FAILED = 1
-EXIT_KEY_REFUSED = 2
+# A refused key, or an AGENTARENA_API_URL that misses the agent API.
+EXIT_SETUP = 2
 
 _STEP_TITLES = {
     "details": "Task details",
@@ -45,8 +53,15 @@ def run_selftest(client: ArenaClient, auditor: SolidityAuditor) -> int:
     except InvalidApiKeyError as error:
         print(f"{_step_heading(_failed_step(completed))}: FAILED, {error}")
         print(InvalidApiKeyError.ADVICE)
-        return EXIT_KEY_REFUSED
-    except (ArenaRequestError, AuditError, TaskRunError) as error:
+        return EXIT_SETUP
+    except ArenaRequestError as error:
+        print(f"{_step_heading(_failed_step(completed))}: FAILED, {error}")
+        # The task details are the run's first request, so they are where a wrong URL shows.
+        if not completed and missed_agent_api(error):
+            print(WrongApiUrlError.ADVICE)
+            return EXIT_SETUP
+        return EXIT_FAILED
+    except (AuditError, TaskRunError) as error:
         print(f"{_step_heading(_failed_step(completed))}: FAILED, {error}")
         return EXIT_FAILED
     except Exception as error:

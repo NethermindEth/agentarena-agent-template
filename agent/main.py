@@ -152,22 +152,25 @@ def _platform_client(config: Settings) -> ArenaClient | None:
             missing.append("AGENTARENA_API_KEY")
         print(f"Error: {' and '.join(missing)} must be set for this command.")
         print(
-            "Copy the API base URL and generate an API key on the AgentArena dashboard "
-            "(Agent configuration), then set them in the environment or the .env file."
+            "Generate an API key on the AgentArena dashboard (Agent configuration) and copy the "
+            'Base URL under "How to connect your agent", then set them in the environment or '
+            "the .env file."
         )
         return None
 
     # Catches a placeholder such as `https://<backend-host>`, or a value missing its scheme.
     if "<" in api_url or not api_url.startswith(("http://", "https://")):
         print(f"Error: AGENTARENA_API_URL ({api_url!r}) is not a usable http(s) URL.")
-        print("Set it to the API base URL shown on the AgentArena dashboard (Agent configuration).")
+        print(
+            'Set it to the Base URL under "How to connect your agent" on the AgentArena dashboard.'
+        )
         return None
 
     # Legacy keys still work on every route until the cut-off, then the platform refuses them.
     if api_key.startswith("aa-"):
         logger.warning(
             "AGENTARENA_API_KEY is a legacy aa- key, refused from 1 February 2027 at 00:00 UTC. "
-            "Regenerate it on the dashboard to get an aa2- key."
+            "Press Migrate to v2 on the dashboard to get an aa2- key."
         )
 
     return ArenaClient(api_url, api_key)
