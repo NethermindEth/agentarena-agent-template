@@ -1,30 +1,57 @@
 """
 Configuration management for the AI agent.
 """
-import os
-from typing import Dict, Any, Optional
-from pydantic_settings import BaseSettings
-from pydantic import Field
+
 from dotenv import load_dotenv
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 class Settings(BaseSettings):
-    """Application settings loaded from environment variables."""
-    # Required fields for local mode
-    openai_api_key: str = Field(..., env="OPENAI_API_KEY")
-    openai_model: str = Field("gpt-4.1-nano-2025-04-14", env="OPENAI_MODEL")
-    log_level: str = Field("INFO", env="LOG_LEVEL")
-    log_file: str = Field("agent.log", env="LOG_FILE")
-    
-    # Additional fields for server mode
-    agentarena_api_key: Optional[str] = Field(None, env="AGENTARENA_API_KEY")
-    webhook_auth_token: Optional[str] = Field(None, env="WEBHOOK_AUTH_TOKEN")
-    data_dir: Optional[str] = Field("./data", env="DATA_DIR")
-    
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
+    """
+    Application settings, read from the environment and from a `.env` file; a variable set in
+    the environment wins over the file.
+    """
+
+    # Unknown keys are ignored, so a `.env` from the webhook template (WEBHOOK_AUTH_TOKEN) still
+    # loads.
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # Every command
+    openai_api_key: str
+    openai_model: str = "gpt-6-luna"
+    log_level: str = "INFO"
+    log_file: str = "agent.log"
+
+    # `poll` and `selftest`
+    agentarena_api_key: str | None = None
+    agentarena_api_url: str | None = None
+
+    # `poll` only
+    data_dir: str = "./data"
+    # Comma-separated language profile slugs. Kept a string: pydantic-settings would read a list
+    # as JSON.
+    supported_language_profiles: str = "solidity"
+
+    @property
+    def api_base_url(self) -> str | None:
+        """The dashboard's Base URL without a trailing slash, or None when it is not set."""
+        if not self.agentarena_api_url:
+            return None
+
+        return self.agentarena_api_url.strip().rstrip("/") or None
+
+    @property
+    def supported_profiles(self) -> frozenset[str]:
+        """The language profile slugs this agent audits, lower-cased."""
+        slugs = (slug.strip().lower() for slug in self.supported_language_profiles.split(","))
+
+        return frozenset(slug for slug in slugs if slug)
+
 
 def load_config() -> Settings:
     """Load and return application configuration."""
-    load_dotenv(override=True)
-    return Settings() 
+    # Looks for `.env` from the package's folder upwards, so an editable install finds the
+    # repository's `.env` from any folder. A variable already set in the environment wins.
+    load_dotenv()
+
+    return Settings()

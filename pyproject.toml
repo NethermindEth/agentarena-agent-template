@@ -4,21 +4,25 @@ build-backend = "hatchling.build"
 
 [project]
 name = "solidity-audit-agent"
-version = "0.1.0"
-description = "AI agent for auditing Solidity code"
+version = "0.2.0"
+description = "AI agent for auditing Solidity code, an AgentArena Protocol V2 (polling) client"
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 license = {file = "LICENSE"}
 dependencies = [
-    "fastapi>=0.95.0",
-    "uvicorn>=0.21.1",
     "httpx>=0.24.0",
-    "pydantic>=1.10.7",
-    "pydantic_settings>=2.0.0",
+    "pydantic>=2.0.0",
+    "pydantic-settings>=2.0.0",
     "python-dotenv>=1.0.0",
     "openai>=1.0.0",
     "gitpython>=3.1.31",
     "questionary>=2.0.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "ruff>=0.5.0",
 ]
 
 [project.scripts]
@@ -29,8 +33,14 @@ packages = ["agent"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py38"
+target-version = "py310"
+
+[tool.ruff.lint]
 select = ["E", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+# The prompt is text sent to the model; its lines are as long as its sentences.
+"agent/services/prompts/*" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
